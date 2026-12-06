@@ -168,7 +168,7 @@
           <span class="badge-mode">Foto / Kamera</span>
         </div>
         <p class="muted small-text">
-          Pilih foto struk belanja atau jepret langsung dari kamera. Otomatis membaca total, tempat/catatan, dan kategori (AI Gemini + cadangan OCR lokal).
+          Pilih foto struk belanja atau jepret langsung dari kamera. Otomatis membaca total, tempat/catatan, dan kategori (AI Vision + cadangan OCR lokal).
         </p>
         <div class="quick-form">
           <input type="file" id="receiptFileInput" accept="image/*" capture="environment" />
@@ -607,11 +607,23 @@
       </div>
 
       <div class="settings-section">
-        <h3>1. Gemini API Key (Opsional)</h3>
+        <h3>1. Penyedia AI & API Key (Opsional)</h3>
         <p class="muted small-text">
-          Jika terkena batas kuota (429) atau model tidak tersedia (404), aplikasi otomatis jeda dan memakai mode lokal tanpa spam error di console.
+          <strong>Groq</strong> direkomendasikan karena gratis tanpa kartu kredit dengan limit <strong>30 permintaan/menit</strong> (lebih longgar dibanding Gemini Free 5 RPM). Jika limit tercapai, aplikasi otomatis beralih ke mode lokal.
         </p>
-        <input type="password" id="inputApiKey" placeholder="Tempel Gemini API Key (AIza...)" autocomplete="off" />
+        <div class="form-row">
+          <label>
+            Penyedia AI
+            <select id="selectAiProvider">
+              <option value="groq">Groq (Gratis 30 RPM • gsk_...)</option>
+              <option value="gemini">Google Gemini (AIza...)</option>
+            </select>
+          </label>
+          <label>
+            API Key
+            <input type="password" id="inputApiKey" placeholder="Tempel API Key (gsk_... atau AIza...)" autocomplete="off" />
+          </label>
+        </div>
       </div>
 
       <div class="settings-section">
