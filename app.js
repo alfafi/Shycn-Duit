@@ -9,7 +9,9 @@ const KEYS = {
   SETTINGS: "shycnduit_settings_v1",
   UI_PREFS: "shycnduit_ui_prefs_v1",
   TIPS_CACHE: "shycnduit_tips_cache_v1",
-  GEMINI_MODEL: "shycnduit_gemini_model_v1"
+  GEMINI_MODEL: "shycnduit_gemini_model_v1",
+  GROQ_MODEL: "shycnduit_groq_model_v1",
+  GROQ_VISION_MODEL: "shycnduit_groq_vision_model_v1"
 };
 
 const EXPENSE_CATEGORIES = [
@@ -67,6 +69,7 @@ let goals = loadJSON(KEYS.GOALS, []);
 let savings = loadJSON(KEYS.SAVINGS, { balance: 0, logs: [] });
 
 let settings = loadJSON(KEYS.SETTINGS, {
+  aiProvider: "groq",
   apiKey: "",
   monthlySalary: 0,
   accounts: DEFAULT_ACCOUNTS,
@@ -81,6 +84,10 @@ let settings = loadJSON(KEYS.SETTINGS, {
     "Lainnya": 300000
   }
 });
+
+if (!settings.aiProvider) {
+  settings.aiProvider = String(settings.apiKey || "").trim().startsWith("AIza") ? "gemini" : "groq";
+}
 
 if (!Array.isArray(settings.accounts) || settings.accounts.length === 0) {
   settings.accounts = [...DEFAULT_ACCOUNTS];
@@ -109,9 +116,11 @@ let tipsCache = loadJSON(KEYS.TIPS_CACHE, {
 });
 
 let expenseChartInstance = null;
-let geminiCooldownUntil = 0;
+let aiCooldownUntil = 0;
 let activeGeminiModel = localStorage.getItem(KEYS.GEMINI_MODEL) || "";
 let modelDiscoveryDone = false;
+let activeGroqTextModel = localStorage.getItem(KEYS.GROQ_MODEL) || "";
+let activeGroqVisionModel = localStorage.getItem(KEYS.GROQ_VISION_MODEL) || "";
 
 // =========================================================
 // UTILITAS LOCALSTORAGE, API KEY & FORMATTER
@@ -139,14 +148,21 @@ function normalizeApiKey(rawKey) {
   return String(rawKey || "").trim();
 }
 
+function detectProviderFromKey(apiKey, selectedProvider) {
+  const clean = normalizeApiKey(apiKey);
+  if (clean.startsWith("gsk_")) return "groq";
+  if (clean.startsWith("AIza")) return "gemini";
+  return selectedProvider || "groq";
+}
+
 function isApiKeyValidFormat(apiKey) {
   const clean = normalizeApiKey(apiKey);
   if (!clean) return false;
   return clean.length >= 20 && !/\s/.test(clean);
 }
 
-function canUseGeminiApi() {
-  return isApiKeyValidFormat(settings.apiKey) && Date.now() >= geminiCooldownUntil;
+function canUseAiApi() {
+  return isApiKeyValidFormat(settings.apiKey) && Date.now() >= aiCooldownUntil;
 }
 
 function formatRupiah(num) {
@@ -530,7 +546,7 @@ function bindEvents() {
     switchTab("tab-debts", true);
   });
 
-  // 3. Submit Form Tabungan (Setor = uang keluar dari akun; Tarik = uang masuk ke akun)
+  // 3. Submit Form Tabungan
   document.getElementById("savingsForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const action = document.getElementById("savingsAction").value;
@@ -592,8 +608,8 @@ function bindEvents() {
 
     try {
       let result = null;
-      if (canUseGeminiApi()) {
-        result = await parseQuickInputWithGemini(rawText, cleanedText);
+      if (canUseAiApi()) {
+        result = await parseQuickInputWithAi(rawText, cleanedText);
       } else {
         result = parseQuickInputLocal(cleanedText, rawText);
       }
@@ -680,13 +696,16 @@ function bindEvents() {
     }
   });
 
-  // Tombol Mata + Nama Bagian
+  // Tombol Mata + Nama Bagian (jika Tips Bulan Ini dibuka, perbarui tipsnya)
   document.querySelectorAll("[data-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const key = btn.getAttribute("data-toggle");
       uiPrefs[key] = !uiPrefs[key];
       saveJSON(KEYS.UI_PREFS, uiPrefs);
       applyUiVisibility();
+      if (key === "tipsThisMonth" && uiPrefs.tipsThisMonth) {
+        updateSmartTips(false);
+      }
     });
   });
 
@@ -749,7 +768,7 @@ function applyUiVisibility() {
 }
 
 // =========================================================
-// SCAN STRUK / NOTA (GEMINI VISION + FALLBACK OCR LOKAL)
+// SCAN STRUK / NOTA (GROQ VISION / GEMINI VISION + OCR LOKAL)
 // =========================================================
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -757,29 +776,49 @@ function fileToBase64(file) {
     reader.onload = () => {
       const result = String(reader.result || "");
       const base64 = result.split(",")[1] || "";
-      resolve({ base64, mimeType: file.type || "image/jpeg" });
+      resolve({ base64, dataUrl: result, mimeType: file.type || "image/jpeg" });
     };
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
 }
 
-async function parseReceiptWithGemini(file) {
-  const { base64, mimeType } = await fileToBase64(file);
+async function parseReceiptWithAi(file) {
+  const { base64, dataUrl, mimeType } = await fileToBase64(file);
   const cats = EXPENSE_CATEGORIES.filter((c) => c !== "Tabungan");
   const prompt = `Baca struk/nota ini. Kategori yang tersedia: ${JSON.stringify(cats)}.
-Kembalikan JSON murni:
+Kembalikan JSON murni tanpa markdown:
 {"amount":number,"category":"string","date":"YYYY-MM-DD","note":"string"}
 Jika tanggal tidak jelas, pakai "${toLocalDateStr(new Date())}".`;
 
-  const raw = await callGeminiWithParts(
-    [
-      { text: prompt },
-      { inlineData: { mimeType, data: base64 } }
-    ],
-    true
-  );
-  return JSON.parse(raw || "{}");
+  const provider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+  let raw = "";
+
+  if (provider === "groq") {
+    raw = await callGroqChat(
+      [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url: dataUrl } }
+          ]
+        }
+      ],
+      true,
+      true
+    );
+  } else {
+    raw = await callGeminiWithParts(
+      [
+        { text: prompt },
+        { inlineData: { mimeType, data: base64 } }
+      ],
+      true
+    );
+  }
+
+  return JSON.parse(cleanJsonString(raw));
 }
 
 async function parseReceiptLocalOcr(file) {
@@ -853,10 +892,11 @@ async function handleScanReceipt() {
     let parsed = null;
     let modeUsed = "OCR Lokal";
 
-    if (canUseGeminiApi()) {
+    if (canUseAiApi()) {
       try {
-        parsed = await parseReceiptWithGemini(file);
-        modeUsed = "AI Gemini";
+        parsed = await parseReceiptWithAi(file);
+        const provider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+        modeUsed = provider === "groq" ? "AI Groq" : "AI Gemini";
       } catch {
         feedbackEl.textContent = "Beralih ke OCR lokal untuk membaca struk...";
         parsed = await parseReceiptLocalOcr(file);
@@ -1396,22 +1436,23 @@ async function applyAutoBudgetLimits() {
   let nextBudgets = computeLocalBudgetsWithoutSavings(ctx);
   let modeLabel = "Rumus Lokal (Tanpa Tabungan)";
 
-  if (canUseGeminiApi()) {
+  if (canUseAiApi()) {
     try {
       const catsForLimit = EXPENSE_CATEGORIES.filter((c) => c !== "Tabungan");
       const prompt = `Susun batas limit pengeluaran bulanan untuk kategori: ${JSON.stringify(catsForLimit)}.
 Acuan dana: Rp${ctx.availableForCategories} (dari pendapatan Rp${ctx.incomeBase} dikurangi cicilan/tanggungan Rp${ctx.activeInstallments + ctx.lumpSumReserve}; jangan masukkan tabungan).
 Kembalikan JSON object murni dengan key nama kategori dan value angka kelipatan 10000.`;
 
-      const rawAi = await callGeminiSingle(prompt, true);
-      const aiObj = JSON.parse(rawAi || "{}");
+      const rawAi = await callAiText(prompt, true);
+      const aiObj = JSON.parse(cleanJsonString(rawAi));
       catsForLimit.forEach((cat) => {
         if (typeof aiObj[cat] === "number" && aiObj[cat] >= 0) {
           nextBudgets[cat] = Math.round(aiObj[cat] / 10000) * 10000;
         }
       });
       nextBudgets["Tabungan"] = 0;
-      modeLabel = "AI Gemini (Tanpa Tabungan)";
+      const provider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+      modeLabel = provider === "groq" ? "AI Groq (Tanpa Tabungan)" : "AI Gemini (Tanpa Tabungan)";
     } catch {
       // Fallback otomatis ke rumus lokal
     }
@@ -1428,7 +1469,7 @@ Kembalikan JSON object murni dengan key nama kategori dan value angka kelipatan 
 }
 
 // =========================================================
-// RINGKASAN, EVALUASI & TIPS
+// RINGKASAN, EVALUASI & TIPS (HEMAT KUOTA: HANYA YANG TERLIHAT)
 // =========================================================
 function refreshAll(forceRefreshTips = false) {
   renderSummaryCards();
@@ -1563,6 +1604,7 @@ async function updateSmartTips(forceRefresh = false) {
     {
       slot: "today",
       label: "Hari Ini",
+      visible: true,
       fp: computePeriodFingerprint(todayStr, todayStats, alertSig),
       stats: todayStats,
       textEl: document.getElementById("textTipsToday"),
@@ -1571,6 +1613,7 @@ async function updateSmartTips(forceRefresh = false) {
     {
       slot: "week",
       label: "Minggu Ini",
+      visible: true,
       fp: computePeriodFingerprint(weekStr, weekStats, alertSig),
       stats: weekStats,
       textEl: document.getElementById("textTipsThisWeek"),
@@ -1579,6 +1622,7 @@ async function updateSmartTips(forceRefresh = false) {
     {
       slot: "month",
       label: "Bulan Ini",
+      visible: Boolean(uiPrefs.tipsThisMonth),
       fp: computePeriodFingerprint(monthStr, monthStats, alertSig),
       stats: monthStats,
       textEl: document.getElementById("textTipsThisMonth"),
@@ -1586,7 +1630,12 @@ async function updateSmartTips(forceRefresh = false) {
     }
   ];
 
+  const provider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+  const aiLabel = provider === "groq" ? "AI Groq" : "AI Gemini";
+
   for (const cfg of configs) {
+    if (!cfg.visible) continue;
+
     const cached = tipsCache[cfg.slot];
     const shouldRegenerate = forceRefresh || !cached.text || cached.fingerprint !== cfg.fp;
 
@@ -1599,10 +1648,10 @@ async function updateSmartTips(forceRefresh = false) {
     let tipText = "";
     let sourceLabel = "Lokal";
 
-    if (canUseGeminiApi()) {
+    if (canUseAiApi()) {
       try {
-        tipText = await generateTipWithGemini(cfg.label, cfg.stats, monthStats);
-        sourceLabel = "AI Gemini";
+        tipText = await generateTipWithAi(cfg.label, cfg.stats, monthStats);
+        sourceLabel = aiLabel;
       } catch {
         tipText = generateTipLocal(cfg.label, cfg.stats, monthStats);
       }
@@ -1648,8 +1697,14 @@ function generateTipLocal(periodLabel, stats, monthStats) {
 }
 
 // =========================================================
-// PARSER LOKAL & GEMINI (ANTI-SPAM 404 & 429)
+// PARSER LOKAL & MULTI-PROVIDER AI (GROQ + GEMINI)
 // =========================================================
+function cleanJsonString(raw) {
+  const str = String(raw || "").trim();
+  const fenced = str.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  return fenced ? fenced[1].trim() : str;
+}
+
 function extractNominal(lower) {
   const matchJt = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:jt|juta)/);
   const matchRb = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:rb|ribu|k)\b/);
@@ -1769,16 +1824,148 @@ function parseQuickInputLocal(cleanedText, rawText) {
   };
 }
 
-async function resolveWorkingGeminiModel(apiKey) {
-  if (activeGeminiModel) return activeGeminiModel;
+// --- GROQ API (DETEKSI MODEL OTOMATIS + 30 RPM GRATIS) ---
+async function resolveGroqModel(apiKey, isVision = false) {
+  const cached = isVision ? activeGroqVisionModel : activeGroqTextModel;
+  if (cached) return cached;
 
-  const preferred = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"];
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${apiKey}` }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const ids = (data.data || [])
+        .map((m) => String(m.id || ""))
+        .filter((id) => id && !id.includes("whisper") && !id.includes("guard") && !id.includes("tts"));
+
+      if (isVision) {
+        const visionCand =
+          ids.find((id) => id.includes("scout") || id.includes("vision") || id.includes("maverick")) ||
+          ids[0] ||
+          "meta-llama/llama-4-scout-17b-16e-instruct";
+        activeGroqVisionModel = visionCand;
+        localStorage.setItem(KEYS.GROQ_VISION_MODEL, activeGroqVisionModel);
+        return activeGroqVisionModel;
+      }
+
+      const textCand =
+        ids.find((id) => id.includes("llama-3.3-70b")) ||
+        ids.find((id) => id.includes("llama-3.1-8b")) ||
+        ids.find((id) => id.includes("gemma") || id.includes("qwen") || id.includes("llama")) ||
+        ids[0] ||
+        "llama-3.1-8b-instant";
+      activeGroqTextModel = textCand;
+      localStorage.setItem(KEYS.GROQ_MODEL, activeGroqTextModel);
+      return activeGroqTextModel;
+    }
+  } catch {
+    // Abaikan error jaringan saat memuat daftar model
+  }
+
+  return isVision ? "meta-llama/llama-4-scout-17b-16e-instruct" : "llama-3.1-8b-instant";
+}
+
+async function callGroqChat(messages, expectJson = false, isVision = false) {
+  if (!canUseAiApi()) {
+    throw new Error("AI cooldown / unavailable");
+  }
+
+  const apiKey = normalizeApiKey(settings.apiKey);
+  let model = await resolveGroqModel(apiKey, isVision);
+
+  const buildBody = (targetModel) => {
+    const payload = {
+      model: targetModel,
+      messages,
+      temperature: 0.2
+    };
+    if (expectJson) {
+      payload.response_format = { type: "json_object" };
+    }
+    return JSON.stringify(payload);
+  };
+
+  let res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: buildBody(model)
+  });
+
+  if (res.status === 404) {
+    if (isVision) {
+      activeGroqVisionModel = "";
+      localStorage.removeItem(KEYS.GROQ_VISION_MODEL);
+    } else {
+      activeGroqTextModel = "";
+      localStorage.removeItem(KEYS.GROQ_MODEL);
+    }
+    model = await resolveGroqModel(apiKey, isVision);
+    res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: buildBody(model)
+    });
+  }
+
+  if (res.status === 404) {
+    aiCooldownUntil = Date.now() + 300000;
+    updateAiBadge("Model 404 • Lokal");
+    throw new Error("Groq model not found (404)");
+  }
+
+  if (res.status === 429) {
+    aiCooldownUntil = Date.now() + 60000;
+    updateAiBadge("Jeda Limit • Lokal");
+    throw new Error("Groq rate limit 429");
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    aiCooldownUntil = Date.now() + 180000;
+    updateAiBadge("Kunci Salah • Lokal");
+    throw new Error(`Groq auth error (${res.status})`);
+  }
+
+  if (!res.ok) {
+    throw new Error(`Groq error (${res.status})`);
+  }
+
+  updateAiBadge("AI Groq Aktif");
+  const json = await res.json();
+  return json.choices?.[0]?.message?.content || "";
+}
+
+// --- GOOGLE GEMINI API ---
+async function resolveWorkingGeminiModel(apiKey) {
+  const preferred = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
+    "gemini-2.0-flash"
+  ];
+
+  if (activeGeminiModel && !activeGeminiModel.includes("1.5")) {
+    return activeGeminiModel;
+  }
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
     if (res.ok) {
       const data = await res.json();
       const available = (data.models || [])
-        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+        .filter(
+          (m) =>
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes("generateContent")
+        )
         .map((m) => String(m.name || "").replace(/^models\//, ""));
 
       for (const cand of preferred) {
@@ -1788,9 +1975,16 @@ async function resolveWorkingGeminiModel(apiKey) {
           return activeGeminiModel;
         }
       }
-      const firstFlash = available.find((name) => name.includes("flash"));
-      if (firstFlash) {
-        activeGeminiModel = firstFlash;
+
+      const anyFlash = available.find(
+        (name) =>
+          name.includes("flash") &&
+          !name.includes("tts") &&
+          !name.includes("image") &&
+          !name.includes("thinking")
+      );
+      if (anyFlash) {
+        activeGeminiModel = anyFlash;
         localStorage.setItem(KEYS.GEMINI_MODEL, activeGeminiModel);
         return activeGeminiModel;
       }
@@ -1800,7 +1994,7 @@ async function resolveWorkingGeminiModel(apiKey) {
   }
 
   modelDiscoveryDone = true;
-  return preferred[0];
+  return "gemini-2.5-flash";
 }
 
 async function postGeminiGenerate(apiKey, modelName, payload) {
@@ -1813,8 +2007,8 @@ async function postGeminiGenerate(apiKey, modelName, payload) {
 }
 
 async function callGeminiWithParts(parts, expectJson = false) {
-  if (!canUseGeminiApi()) {
-    throw new Error("Gemini cooldown / unavailable");
+  if (!canUseAiApi()) {
+    throw new Error("AI cooldown / unavailable");
   }
 
   const apiKey = normalizeApiKey(settings.apiKey);
@@ -1832,19 +2026,19 @@ async function callGeminiWithParts(parts, expectJson = false) {
   }
 
   if (res.status === 404) {
-    geminiCooldownUntil = Date.now() + 300000;
+    aiCooldownUntil = Date.now() + 300000;
     updateAiBadge("Model 404 • Lokal");
     throw new Error("Model Gemini tidak ditemukan (404)");
   }
 
   if (res.status === 429) {
-    geminiCooldownUntil = Date.now() + 60000;
+    aiCooldownUntil = Date.now() + 60000;
     updateAiBadge("Jeda Limit • Lokal");
     throw new Error("Rate limit 429");
   }
 
   if (res.status === 400 || res.status === 403) {
-    geminiCooldownUntil = Date.now() + 120000;
+    aiCooldownUntil = Date.now() + 180000;
     updateAiBadge("Kunci/Akses • Lokal");
     throw new Error(`Gemini auth error (${res.status})`);
   }
@@ -1858,11 +2052,16 @@ async function callGeminiWithParts(parts, expectJson = false) {
   return json.candidates?.[0]?.content?.parts?.[0]?.text || "";
 }
 
-async function callGeminiSingle(promptText, expectJson = false) {
+// --- DISPATCHER AI TEKS (GROQ ATAU GEMINI) ---
+async function callAiText(promptText, expectJson = false) {
+  const provider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+  if (provider === "groq") {
+    return callGroqChat([{ role: "user", content: promptText }], expectJson, false);
+  }
   return callGeminiWithParts([{ text: promptText }], expectJson);
 }
 
-async function parseQuickInputWithGemini(rawText, cleanedText) {
+async function parseQuickInputWithAi(rawText, cleanedText) {
   const accList = settings.accounts.map((a) => `${a.name} (${a.type})`);
   const prompt = `Parser keuangan bahasa Indonesia.
 Teks: "${rawText}" (koreksi: "${cleanedText}")
@@ -1870,15 +2069,15 @@ Kategori pengeluaran: ${JSON.stringify(EXPENSE_CATEGORIES)}
 Kategori pemasukan: ${JSON.stringify(INCOME_CATEGORIES)}
 Akun: ${JSON.stringify(accList)}
 
-Balas JSON murni:
+Balas JSON murni tanpa markdown:
 - Target: {"kind":"goal","title":"string","targetAmount":number,"months":number}
 - Tabungan: {"kind":"savings","action":"deposit"|"withdraw","amount":number,"account":"string"}
 - Cicilan/Utang: {"kind":"debt","mode":"installment"|"lump_sum","amount":number,"tenorMonths":number,"monthlyInstallment":number,"party":"string"}
 - Saldo: {"kind":"transaction","items":[{"type":"set_balance","amount":number,"category":"Posisi Saldo","account":"string","note":"string"}]}
 - Transaksi: {"kind":"transaction","items":[{"type":"expense"|"income","amount":number,"category":"string","account":"string","note":"string"}]}`;
 
-  const text = await callGeminiSingle(prompt, true);
-  const parsed = JSON.parse(text || "{}");
+  const text = await callAiText(prompt, true);
+  const parsed = JSON.parse(cleanJsonString(text));
   if (["goal", "savings", "debt"].includes(parsed.kind)) return parsed;
 
   const items = Array.isArray(parsed.items) ? parsed.items : [];
@@ -1895,12 +2094,12 @@ Balas JSON murni:
   };
 }
 
-async function generateTipWithGemini(periodLabel, stats, monthStats) {
+async function generateTipWithAi(periodLabel, stats, monthStats) {
   const prompt = `Berikan 1 saran keuangan singkat (maksimal 2 kalimat) dalam bahasa Indonesia untuk "${periodLabel}".
 Pengeluaran ${periodLabel}: Rp${stats.totalExp} (${stats.countExp} tx), Kategori: ${JSON.stringify(stats.byCat)}.
 Bulan ini: ${JSON.stringify(monthStats.byCat)}, Limit: ${JSON.stringify(settings.budgets)}.`;
 
-  const text = await callGeminiSingle(prompt, false);
+  const text = await callAiText(prompt, false);
   return text.trim();
 }
 
@@ -2038,7 +2237,12 @@ function updateAiBadge(customText) {
     badge.textContent = "Mode Lokal";
     return;
   }
-  badge.textContent = Date.now() < geminiCooldownUntil ? "Jeda Limit • Lokal" : "AI Gemini Aktif";
+  if (Date.now() < aiCooldownUntil) {
+    badge.textContent = "Jeda Limit • Lokal";
+    return;
+  }
+  const provider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+  badge.textContent = provider === "groq" ? "AI Groq Aktif" : "AI Gemini Aktif";
 }
 
 function renderCustomAccountsList() {
@@ -2067,6 +2271,10 @@ function addCustomAccount() {
 }
 
 function openSettingsModal() {
+  const providerEl = document.getElementById("selectAiProvider");
+  if (providerEl) {
+    providerEl.value = detectProviderFromKey(settings.apiKey, settings.aiProvider);
+  }
   document.getElementById("inputApiKey").value = normalizeApiKey(settings.apiKey);
   renderCustomAccountsList();
 
@@ -2084,12 +2292,20 @@ function openSettingsModal() {
 
 function saveSettingsFromModal() {
   const inputVal = normalizeApiKey(document.getElementById("inputApiKey").value);
+  const selectedProvider = document.getElementById("selectAiProvider")?.value || "groq";
+
   if (inputVal && !isApiKeyValidFormat(inputVal)) {
     alert("Format API Key terlihat tidak valid atau mengandung spasi. Aplikasi tetap memakai Mode Lokal.");
   }
+
   settings.apiKey = inputVal;
-  geminiCooldownUntil = 0;
+  settings.aiProvider = detectProviderFromKey(inputVal, selectedProvider);
+  aiCooldownUntil = 0;
   modelDiscoveryDone = false;
+  activeGroqTextModel = "";
+  activeGroqVisionModel = "";
+  localStorage.removeItem(KEYS.GROQ_MODEL);
+  localStorage.removeItem(KEYS.GROQ_VISION_MODEL);
 
   document.querySelectorAll("[data-budget-cat]").forEach((input) => {
     const cat = input.getAttribute("data-budget-cat");
@@ -2147,6 +2363,7 @@ function importJsonBackup(e) {
       if (parsed.settings) {
         settings = { ...settings, ...parsed.settings };
         settings.apiKey = normalizeApiKey(settings.apiKey);
+        settings.aiProvider = detectProviderFromKey(settings.apiKey, settings.aiProvider);
         if (!Array.isArray(settings.accounts) || settings.accounts.length === 0) {
           settings.accounts = [...DEFAULT_ACCOUNTS];
         }
@@ -2163,8 +2380,12 @@ function importJsonBackup(e) {
         };
         saveJSON(KEYS.UI_PREFS, uiPrefs);
       }
-      geminiCooldownUntil = 0;
+      aiCooldownUntil = 0;
       modelDiscoveryDone = false;
+      activeGroqTextModel = "";
+      activeGroqVisionModel = "";
+      localStorage.removeItem(KEYS.GROQ_MODEL);
+      localStorage.removeItem(KEYS.GROQ_VISION_MODEL);
       populateAccountSelects();
       applyUiVisibility();
       applyAllCollapsibleForms();
