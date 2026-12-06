@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shycn Duit — Pencatatan Keuangan & Evaluasi AI</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- HEADER ATAS RINGKAS -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">SD</div>
+        <div>
+          <h1>Shycn Duit</h1>
+          <p class="subtitle">Catatan uang pintar & evaluasi harian</p>
+        </div>
+      </div>
+      <button id="btnSettings" class="btn-icon-pill" title="Pengaturan AI & Anggaran">
+        <span>⚙️</span>
+        <span>AI & Budget</span>
+      </button>
+    </header>
+
+    <!-- =====================================================
+         TAB 1: BERANDA (SALDO, RINGKASAN, EVALUASI & TIPS)
+         ===================================================== -->
+    <main id="tab-home" class="tab-view active">
+      <section class="hero-balance-card">
+        <div class="hero-top">
+          <span class="hero-label">Total Saldo Semua Akun</span>
+          <span id="aiStatusBadge" class="badge-glass">Mode Lokal</span>
+        </div>
+        <strong id="totalBalance" class="hero-amount">Rp0</strong>
+        <div id="accountBreakdown" class="account-pills"></div>
+
+        <div class="hero-stats-row three-cols">
+          <div class="mini-stat">
+            <span>Pemasukan Bulan Ini</span>
+            <strong id="monthIncome" class="text-income">Rp0</strong>
+          </div>
+          <div class="mini-stat">
+            <span>Pengeluaran Bulan Ini</span>
+            <strong id="monthExpense" class="text-expense">Rp0</strong>
+          </div>
+          <div class="mini-stat">
+            <span>Tanggungan Belum Lunas</span>
+            <strong id="homeUnpaidDebt" class="text-debt">Rp0</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel Evaluasi -->
+      <section class="card panel-group">
+        <div class="panel-header">
+          <h2>Evaluasi Pengeluaran</h2>
+          <div class="toggle-bar">
+            <button type="button" class="btn-eye" data-toggle="evalLastWeek" id="btnToggleEvalWeek">
+              <span class="eye-icon"></span>
+              <span class="eye-label">Minggu Kemarin</span>
+            </button>
+            <button type="button" class="btn-eye" data-toggle="evalLastMonth" id="btnToggleEvalMonth">
+              <span class="eye-icon"></span>
+              <span class="eye-label">Bulan Kemarin</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="insight-box" id="boxEvalYesterday">
+          <div class="insight-title">
+            <span>Hari Kemarin</span>
+            <small id="dateEvalYesterday" class="muted"></small>
+          </div>
+          <p id="textEvalYesterday" class="insight-body">Memuat evaluasi...</p>
+        </div>
+
+        <div class="insight-box" id="boxEvalLastWeek">
+          <div class="insight-title">
+            <span>Minggu Kemarin</span>
+            <small id="dateEvalLastWeek" class="muted"></small>
+          </div>
+          <p id="textEvalLastWeek" class="insight-body">Memuat evaluasi...</p>
+        </div>
+
+        <div class="insight-box hidden" id="boxEvalLastMonth">
+          <div class="insight-title">
+            <span>Bulan Kemarin</span>
+            <small id="dateEvalLastMonth" class="muted"></small>
+          </div>
+          <p id="textEvalLastMonth" class="insight-body">Memuat evaluasi...</p>
+        </div>
+      </section>
+
+      <!-- Panel Tips Cerdas -->
+      <section class="card panel-group">
+        <div class="panel-header">
+          <h2>Tips Keuangan</h2>
+          <div class="toggle-bar">
+            <button type="button" class="btn-eye" data-toggle="tipsThisMonth" id="btnToggleTipsMonth">
+              <span class="eye-icon"></span>
+              <span class="eye-label">Tips Bulan Ini</span>
+            </button>
+            <button type="button" class="btn-chip accent" id="btnForceRefreshTips">
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <div class="insight-box tip-box" id="boxTipsToday">
+          <div class="insight-title">
+            <span>Tips Hari Ini</span>
+            <small id="metaTipsToday" class="badge-mode">Lokal</small>
+          </div>
+          <p id="textTipsToday" class="insight-body">Menyiapkan saran...</p>
+        </div>
+
+        <div class="insight-box tip-box" id="boxTipsThisWeek">
+          <div class="insight-title">
+            <span>Tips Minggu Ini</span>
+            <small id="metaTipsThisWeek" class="badge-mode">Lokal</small>
+          </div>
+          <p id="textTipsThisWeek" class="insight-body">Menyiapkan saran...</p>
+        </div>
+
+        <div class="insight-box tip-box hidden" id="boxTipsThisMonth">
+          <div class="insight-title">
+            <span>Tips Bulan Ini</span>
+            <small id="metaTipsThisMonth" class="badge-mode">Lokal</small>
+          </div>
+          <p id="textTipsThisMonth" class="insight-body">Menyiapkan saran...</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- =====================================================
+         TAB 2: CATAT (CATAT CEPAT + SCAN STRUK + FORM MANUAL TERTUTUP)
+         ===================================================== -->
+    <main id="tab-add" class="tab-view">
+      <!-- Catat Cepat -->
+      <section class="card">
+        <div class="panel-header">
+          <h2>Catat Cepat (Kalimat Biasa + Koreksi Typo)</h2>
+          <span class="badge-mode">Pintar</span>
+        </div>
+        <p class="muted small-text">
+          Bisa untuk saldo, transaksi, cicilan/paylater, tabungan (dihitung sebagai uang keluar), maupun target impian. Contoh:
+          <em>"saldo disoppey 88k"</em>, <em>"nabung 200rb"</em>, <em>"paylater 1.2jt cicilan 6 bulan"</em>, atau <em>"target membeli motor dalam satu tahun"</em>.
+        </p>
+        <form id="quickForm" class="quick-form">
+          <input
+            type="text"
+            id="quickInput"
+            placeholder="Ketik bebas (termasuk typo)..."
+            required
+          />
+          <button type="submit" id="btnQuickSubmit" class="btn btn-primary">Catat</button>
+        </form>
+        <div id="quickFeedback" class="feedback-msg"></div>
+      </section>
+
+      <!-- Scan Struk / Nota -->
+      <section class="card">
+        <div class="panel-header">
+          <h2>Scan Struk / Nota</h2>
+          <span class="badge-mode">Foto / Kamera</span>
+        </div>
+        <p class="muted small-text">
+          Pilih foto struk belanja atau jepret langsung dari kamera. Otomatis membaca total, tempat/catatan, dan kategori (AI Gemini + cadangan OCR lokal).
+        </p>
+        <div class="quick-form">
+          <input type="file" id="receiptFileInput" accept="image/*" capture="environment" />
+          <button type="button" id="btnScanReceipt" class="btn btn-primary">Baca Struk</button>
+        </div>
+        <div id="receiptFeedback" class="feedback-msg"></div>
+
+        <div id="receiptPreviewBox" class="collapsible-body hidden">
+          <div class="form-row">
+            <label>
+              Nominal Terbaca (Rp)
+              <input type="number" id="receiptAmount" min="0" step="any" />
+            </label>
+            <label>
+              Kategori
+              <select id="receiptCategory"></select>
+            </label>
+            <label>
+              Akun
+              <select id="receiptAccount"></select>
+            </label>
+          </div>
+          <div class="form-row" style="margin-top: 10px;">
+            <label>
+              Tanggal
+              <input type="date" id="receiptDate" />
+            </label>
+            <label>
+              Catatan / Nama Tempat
+              <input type="text" id="receiptNote" />
+            </label>
+          </div>
+          <button type="button" id="btnSaveReceiptTx" class="btn btn-primary full-width" style="margin-top: 12px;">
+            Simpan Transaksi Struk
+          </button>
+        </div>
+      </section>
+
+      <!-- 1. Form Manual Transaksi / Saldo / Pindah Akun (Tertutup di awal) -->
+      <section class="card">
+        <div class="panel-header collapsible-header">
+          <div>
+            <h2>Form Transaksi / Set Saldo / Pindah Akun</h2>
+            <p class="muted tiny-text">Tertutup di awal — klik untuk membuka</p>
+          </div>
+          <button type="button" class="btn-chip accent" data-collapse="manualFormOpen" id="btnToggleManualForm" aria-expanded="false">
+            Buka Form
+          </button>
+        </div>
+
+        <div id="manualFormWrapper" class="collapsible-body hidden">
+          <form id="manualForm" class="manual-form">
+            <div class="form-row">
+              <label>
+                Jenis
+                <select id="txType" required>
+                  <option value="expense">Pengeluaran</option>
+                  <option value="income">Pemasukan</option>
+                  <option value="set_balance">Set Posisi Saldo Akun</option>
+                  <option value="transfer">Pindah Akun / Transfer</option>
+                </select>
+              </label>
+              <label>
+                Nominal (Rp)
+                <input type="number" id="txAmount" min="0" step="any" placeholder="88000" required />
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label id="labelCategory">
+                Kategori
+                <select id="txCategory"></select>
+              </label>
+              <label id="labelAccount">
+                Akun (Bank / E-Wallet / Tunai)
+                <select id="txAccount"></select>
+              </label>
+              <label id="labelToAccount" class="hidden">
+                Ke Akun Tujuan
+                <select id="txToAccount"></select>
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label>
+                Tanggal
+                <input type="date" id="txDate" required />
+              </label>
+              <label>
+                Catatan
+                <input type="text" id="txNote" placeholder="Contoh: Posisi saldo ShopeePay" required />
+              </label>
+            </div>
+
+            <button type="submit" class="btn btn-primary full-width">Simpan Transaksi</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 2. Form Tanggungan / Cicilan / PayLater (Tertutup di awal) -->
+      <section class="card">
+        <div class="panel-header collapsible-header">
+          <div>
+            <h2>Form Tanggungan / Cicilan / PayLater</h2>
+            <p class="muted tiny-text">Tertutup di awal — klik untuk membuka</p>
+          </div>
+          <button type="button" class="btn-chip accent" data-collapse="debtFormOpen" id="btnToggleDebtForm" aria-expanded="false">
+            Buka Form
+          </button>
+        </div>
+
+        <div id="debtFormWrapper" class="collapsible-body hidden">
+          <form id="debtForm" class="manual-form">
+            <div class="form-row">
+              <label>
+                Tipe Tanggungan
+                <select id="debtMode">
+                  <option value="installment">Cicilan / PayLater</option>
+                  <option value="lump_sum">Utang Sekali Bayar</option>
+                  <option value="receivable">Piutang (Orang Berutang ke Saya)</option>
+                </select>
+              </label>
+              <label>
+                Total Nominal (Rp)
+                <input type="number" id="debtAmount" min="1" step="any" placeholder="1200000" required />
+              </label>
+            </div>
+
+            <div class="form-row" id="installmentFields">
+              <label>
+                Cicilan per Bulan (Rp — Kosongkan untuk bagi rata)
+                <input type="number" id="debtMonthlyAmount" min="0" step="any" placeholder="Otomatis dari Total / Tenor" />
+              </label>
+              <label>
+                Lama Cicilan (Bulan)
+                <input type="number" id="debtTenorMonths" min="1" max="120" value="6" />
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label>
+                Nama Tanggungan / Pihak
+                <input type="text" id="debtParty" placeholder="Contoh: SPayLater / Cicilan HP / Kos" required />
+              </label>
+              <label>
+                Jatuh Tempo (Opsional)
+                <input type="date" id="debtDueDate" />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary full-width">+ Rekap ke Tanggungan</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 3. Form Tabungan (Tertutup di awal) -->
+      <section class="card">
+        <div class="panel-header collapsible-header">
+          <div>
+            <h2>Form Tabungan</h2>
+            <p class="muted tiny-text">Tertutup di awal — klik untuk membuka • Setoran dihitung sebagai uang keluar</p>
+          </div>
+          <button type="button" class="btn-chip accent" data-collapse="savingsFormOpen" id="btnToggleSavingsForm" aria-expanded="false">
+            Buka Form
+          </button>
+        </div>
+
+        <div id="savingsFormWrapper" class="collapsible-body hidden">
+          <form id="savingsForm" class="manual-form">
+            <div class="form-row">
+              <label>
+                Aksi Tabungan
+                <select id="savingsAction">
+                  <option value="deposit">+ Setor Tabungan (Uang Keluar)</option>
+                  <option value="withdraw">- Tarik Tabungan (Uang Masuk ke Akun)</option>
+                </select>
+              </label>
+              <label>
+                Nominal (Rp)
+                <input type="number" id="savingsAmount" min="1" step="any" placeholder="250000" required />
+              </label>
+              <label>
+                Akun Sumber / Tujuan
+                <select id="savingsAccount"></select>
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                Catatan Tabungan
+                <input type="text" id="savingsNote" placeholder="Contoh: Dana darurat / Tabungan motor" />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary full-width">Simpan Tabungan</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 4. Form Target / Impian (Tertutup di awal) -->
+      <section class="card">
+        <div class="panel-header collapsible-header">
+          <div>
+            <h2>Form Target / Impian</h2>
+            <p class="muted tiny-text">Tertutup di awal — klik untuk membuka</p>
+          </div>
+          <button type="button" class="btn-chip accent" data-collapse="goalFormOpen" id="btnToggleGoalForm" aria-expanded="false">
+            Buka Form
+          </button>
+        </div>
+
+        <div id="goalFormWrapper" class="collapsible-body hidden">
+          <form id="goalForm" class="manual-form">
+            <div class="form-row">
+              <label>
+                Nama Target / Impian
+                <input type="text" id="goalTitle" placeholder="Contoh: Membeli Motor / Rumah" required />
+              </label>
+              <label>
+                Target Nominal (Rp)
+                <input type="number" id="goalTargetAmount" min="10000" step="any" placeholder="18000000" required />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                Sudah Terkumpul (Rp)
+                <input type="number" id="goalSavedAmount" min="0" step="any" value="0" />
+              </label>
+              <label>
+                Jangka Waktu (Bulan)
+                <input type="number" id="goalMonths" min="1" max="240" value="12" required />
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary full-width">+ Tambah Target & Hitung Estimasi</button>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <!-- =====================================================
+         TAB 3: TABUNGAN & TARGET IMPIAN
+         ===================================================== -->
+    <main id="tab-savings" class="tab-view">
+      <section class="card">
+        <div class="panel-header">
+          <div>
+            <h2>Akumulasi Setoran Tabungan</h2>
+            <p class="muted tiny-text">Setor tabungan dicatat sebagai uang keluar agar saldo akun tidak terlihat seolah masih aman</p>
+          </div>
+          <strong id="totalSavingsTab" class="text-saving" style="font-size: 1.15rem;">Rp0</strong>
+        </div>
+        <div id="savingsHistoryList" class="mini-log-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="panel-header">
+          <div>
+            <h2>Target & Impian (Estimasi Terwujudnya)</h2>
+            <p class="muted tiny-text">Perhitungan estimasi berdasarkan kebutuhan bulanan & arus kas</p>
+          </div>
+          <span id="goalCountBadge" class="badge-mode">0 Target</span>
+        </div>
+        <div id="goalListTabSavings" class="goal-list"></div>
+      </section>
+    </main>
+
+    <!-- =====================================================
+         TAB 4: TANGGUNGAN (UTANG, CICILAN & PAYLATER)
+         ===================================================== -->
+    <main id="tab-debts" class="tab-view">
+      <section class="card">
+        <div class="panel-header">
+          <div>
+            <h2>Daftar Utang, Cicilan & PayLater</h2>
+            <p class="muted tiny-text">Atur cicilan per bulan & tenor — input baru bisa lewat Catat Cepat atau Form Tanggungan di menu Catat</p>
+          </div>
+          <span id="debtSummaryPill" class="badge-mode">Tanggungan Belum Lunas: Rp0</span>
+        </div>
+        <div id="debtListTabDebts" class="debt-list"></div>
+      </section>
+    </main>
+
+    <!-- =====================================================
+         TAB 5: ANALISIS (LIMIT PENGELUARAN TANPA TABUNGAN, TARGET & GRAFIK)
+         ===================================================== -->
+    <main id="tab-analytics" class="tab-view">
+      <section class="card">
+        <div class="panel-header">
+          <div>
+            <h2>Estimasi Terwujudnya Target</h2>
+            <p class="muted tiny-text">Ringkasan estimasi tercapainya impian Anda</p>
+          </div>
+        </div>
+        <div id="goalListTabAnalytics" class="goal-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="panel-header">
+          <div>
+            <h2>Limit Pengeluaran Otomatis (Tanpa Tabungan)</h2>
+            <p class="muted tiny-text">Dihitung dari pendapatan acuan & cicilan/tanggungan saja — tanpa memasukkan tabungan</p>
+          </div>
+          <button type="button" id="btnAutoLimit" class="btn btn-primary" style="padding: 7px 13px; font-size: 0.8rem;">
+            Hitung Limit Otomatis
+          </button>
+        </div>
+
+        <div class="form-row" style="margin-bottom: 12px;">
+          <label>
+            Pendapatan / Gaji Bulanan Acuan (Rp)
+            <input type="number" id="monthlySalaryInput" min="0" step="50000" placeholder="Otomatis dari pemasukan / saldo" />
+          </label>
+        </div>
+        <div id="autoLimitStatus" class="insight-box" style="margin-bottom: 12px;">
+          <p class="insight-body" id="autoLimitBreakdownText">
+            Klik "Hitung Limit Otomatis" untuk menyusun batas limit pengeluaran (tabungan tidak dimasukkan ke perhitungan limit).
+          </p>
+        </div>
+
+        <div id="budgetList" class="budget-list"></div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-bottom: 12px;">Distribusi Pengeluaran Bulan Ini</h2>
+        <div class="chart-wrapper">
+          <canvas id="expenseChart"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <!-- =====================================================
+         TAB 6: RIWAYAT TRANSAKSI & SALDO
+         ===================================================== -->
+    <main id="tab-history" class="tab-view">
+      <section class="card">
+        <div class="panel-header">
+          <h2>Riwayat Transaksi & Saldo</h2>
+          <div class="backup-actions">
+            <button id="btnExportJson" class="btn-chip">Backup JSON</button>
+            <label class="btn-chip" style="cursor:pointer;">
+              Restore JSON
+              <input type="file" id="inputImportJson" accept=".json" hidden />
+            </label>
+            <button id="btnExportCsv" class="btn-chip">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="text" id="filterSearch" placeholder="Cari catatan / akun..." />
+          <select id="filterType">
+            <option value="all">Semua Jenis</option>
+            <option value="expense">Pengeluaran</option>
+            <option value="income">Pemasukan</option>
+            <option value="set_balance">Set Saldo</option>
+            <option value="transfer">Pindah Akun</option>
+          </select>
+          <select id="filterCategory">
+            <option value="all">Semua Kategori</option>
+          </select>
+          <input type="month" id="filterMonth" />
+        </div>
+
+        <div class="table-responsive" style="margin-top: 12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Tanggal</th>
+                <th>Catatan</th>
+                <th>Kategori</th>
+                <th>Akun</th>
+                <th class="right">Nominal</th>
+                <th class="center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="txTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- FLOATING BOTTOM NAVIGATION BAR (6 MENU) -->
+  <nav class="floating-dock-wrapper" aria-label="Menu Utama">
+    <div class="floating-dock">
+      <button type="button" class="dock-item active" data-tab="tab-home">
+        <svg viewBox="0 0 24 24" class="dock-icon" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/>
+        </svg>
+        <span>Beranda</span>
+      </button>
+
+      <button type="button" class="dock-item" data-tab="tab-add">
+        <svg viewBox="0 0 24 24" class="dock-icon" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 8v8M8 12h8"/>
+        </svg>
+        <span>Catat</span>
+      </button>
+
+      <button type="button" class="dock-item" data-tab="tab-savings">
+        <svg viewBox="0 0 24 24" class="dock-icon" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M19 7c0-1.1-.9-2-2-2H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"/>
+          <circle cx="12" cy="12" r="2.5"/>
+        </svg>
+        <span>Tabungan</span>
+      </button>
+
+      <button type="button" class="dock-item" data-tab="tab-debts">
+        <svg viewBox="0 0 24 24" class="dock-icon" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="5" width="18" height="14" rx="2"/>
+          <path d="M3 10h18"/>
+        </svg>
+        <span>Tanggungan</span>
+      </button>
+
+      <button type="button" class="dock-item" data-tab="tab-analytics">
+        <svg viewBox="0 0 24 24" class="dock-icon" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 20V10M12 20V4M6 20v-6"/>
+        </svg>
+        <span>Analisis</span>
+      </button>
+
+      <button type="button" class="dock-item" data-tab="tab-history">
+        <svg viewBox="0 0 24 24" class="dock-icon" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+          <path d="M3 3v5h5M12 7v5l3 2"/>
+        </svg>
+        <span>Riwayat</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MODAL PENGATURAN -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-content card">
+      <div class="panel-header">
+        <h2>Pengaturan Shycn Duit</h2>
+        <button id="btnCloseSettings" class="btn-chip">Tutup</button>
+      </div>
+
+      <div class="settings-section">
+        <h3>1. Gemini API Key (Opsional)</h3>
+        <p class="muted small-text">
+          Jika terkena batas kuota (429) atau model tidak tersedia (404), aplikasi otomatis jeda dan memakai mode lokal tanpa spam error di console.
+        </p>
+        <input type="password" id="inputApiKey" placeholder="Tempel Gemini API Key (AIza...)" autocomplete="off" />
+      </div>
+
+      <div class="settings-section">
+        <h3>2. Tambah Nama Bank / E-Wallet</h3>
+        <div class="quick-form">
+          <select id="newAccountType" style="max-width: 130px;">
+            <option value="Bank">Bank</option>
+            <option value="E-Wallet">E-Wallet</option>
+            <option value="Tunai">Tunai</option>
+          </select>
+          <input type="text" id="newAccountName" placeholder="Contoh: SeaBank, Blu, Jenius..." />
+          <button type="button" id="btnAddAccount" class="btn-chip accent">Tambah</button>
+        </div>
+        <div id="customAccountsList" class="account-list-chips"></div>
+      </div>
+
+      <div class="settings-section">
+        <h3>3. Batas Anggaran Bulanan per Kategori (Rp)</h3>
+        <div id="budgetSettingsContainer" class="budget-settings-grid"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnSaveSettings" class="btn btn-primary">Simpan Pengaturan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
