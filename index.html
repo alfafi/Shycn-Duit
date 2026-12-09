@@ -39,11 +39,11 @@
 
         <div class="hero-stats-row three-cols">
           <div class="mini-stat">
-            <span>Pemasukan Bulan Ini</span>
+            <span>Pemasukan Periode Ini</span>
             <strong id="monthIncome" class="text-income">Rp0</strong>
           </div>
           <div class="mini-stat">
-            <span>Pengeluaran Bulan Ini</span>
+            <span>Pengeluaran Periode Ini</span>
             <strong id="monthExpense" class="text-expense">Rp0</strong>
           </div>
           <div class="mini-stat">
@@ -65,6 +65,9 @@
             <button type="button" class="btn-eye" data-toggle="evalLastMonth" id="btnToggleEvalMonth">
               <span class="eye-icon"></span>
               <span class="eye-label">Bulan Kemarin</span>
+            </button>
+            <button type="button" class="btn-chip accent" id="btnRefreshEval">
+              Refresh
             </button>
           </div>
         </div>
@@ -101,7 +104,7 @@
           <div class="toggle-bar">
             <button type="button" class="btn-eye" data-toggle="tipsThisMonth" id="btnToggleTipsMonth">
               <span class="eye-icon"></span>
-              <span class="eye-label">Tips Bulan Ini</span>
+              <span class="eye-label">Tips Periode Ini</span>
             </button>
             <button type="button" class="btn-chip accent" id="btnForceRefreshTips">
               Refresh
@@ -127,7 +130,7 @@
 
         <div class="insight-box tip-box hidden" id="boxTipsThisMonth">
           <div class="insight-title">
-            <span>Tips Bulan Ini</span>
+            <span>Tips Periode Ini</span>
             <small id="metaTipsThisMonth" class="badge-mode">Lokal</small>
           </div>
           <p id="textTipsThisMonth" class="insight-body">Menyiapkan saran...</p>
@@ -146,8 +149,8 @@
           <span class="badge-mode">Pintar</span>
         </div>
         <p class="muted small-text">
-          Bisa untuk saldo, transaksi, cicilan/paylater, tabungan (dihitung sebagai uang keluar), maupun target impian. Contoh:
-          <em>"saldo disoppey 88k"</em>, <em>"nabung 200rb"</em>, <em>"paylater 1.2jt cicilan 6 bulan"</em>, atau <em>"target membeli motor dalam satu tahun"</em>.
+          Memakai sumber dana yang sudah terdaftar di pengaturan. Contoh:
+          <em>"bayar kopi 15k di BCA"</em>, <em>"gaji 3.2jt"</em>, <em>"nabung 200rb"</em>, atau <em>"target membeli motor dalam satu tahun"</em>.
         </p>
         <form id="quickForm" class="quick-form">
           <input
@@ -328,7 +331,7 @@
         <div class="panel-header collapsible-header">
           <div>
             <h2>Form Tabungan</h2>
-            <p class="muted tiny-text">Tertutup di awal — klik untuk membuka • Setoran dihitung sebagai uang keluar</p>
+            <p class="muted tiny-text">Tertutup di awal — klik untuk membuka • Fokus di menu Tabungan</p>
           </div>
           <button type="button" class="btn-chip accent" data-collapse="savingsFormOpen" id="btnToggleSavingsForm" aria-expanded="false">
             Buka Form
@@ -341,8 +344,8 @@
               <label>
                 Aksi Tabungan
                 <select id="savingsAction">
-                  <option value="deposit">+ Setor Tabungan (Uang Keluar)</option>
-                  <option value="withdraw">- Tarik Tabungan (Uang Masuk ke Akun)</option>
+                  <option value="deposit">+ Setor Tabungan</option>
+                  <option value="withdraw">- Tarik Tabungan</option>
                 </select>
               </label>
               <label>
@@ -412,8 +415,8 @@
       <section class="card">
         <div class="panel-header">
           <div>
-            <h2>Akumulasi Setoran Tabungan</h2>
-            <p class="muted tiny-text">Setor tabungan dicatat sebagai uang keluar agar saldo akun tidak terlihat seolah masih aman</p>
+            <h2>Akumulasi Tabungan</h2>
+            <p class="muted tiny-text">Ditampilkan khusus di menu Tabungan</p>
           </div>
           <strong id="totalSavingsTab" class="text-saving" style="font-size: 1.15rem;">Rp0</strong>
         </div>
@@ -449,7 +452,7 @@
     </main>
 
     <!-- =====================================================
-         TAB 5: ANALISIS (LIMIT PENGELUARAN TANPA TABUNGAN, TARGET & GRAFIK)
+         TAB 5: ANALISIS (LIMIT PENGELUARAN AI, TARGET & GRAFIK)
          ===================================================== -->
     <main id="tab-analytics" class="tab-view">
       <section class="card">
@@ -465,8 +468,8 @@
       <section class="card">
         <div class="panel-header">
           <div>
-            <h2>Limit Pengeluaran Otomatis (Tanpa Tabungan)</h2>
-            <p class="muted tiny-text">Dihitung dari pendapatan acuan & cicilan/tanggungan saja — tanpa memasukkan tabungan</p>
+            <h2>Limit Pengeluaran Periode Aktif</h2>
+            <p id="periodInfoText" class="muted tiny-text">Periode dihitung dari input "gaji" terbaru</p>
           </div>
           <button type="button" id="btnAutoLimit" class="btn btn-primary" style="padding: 7px 13px; font-size: 0.8rem;">
             Hitung Limit Otomatis
@@ -475,13 +478,17 @@
 
         <div class="form-row" style="margin-bottom: 12px;">
           <label>
-            Pendapatan / Gaji Bulanan Acuan (Rp)
-            <input type="number" id="monthlySalaryInput" min="0" step="50000" placeholder="Otomatis dari pemasukan / saldo" />
+            Acuan Gaji Periode Ini (Rp)
+            <input type="number" id="monthlySalaryInput" min="0" step="50000" placeholder="Otomatis dari input gaji terbaru" />
+          </label>
+          <label>
+            Alokasi Dana Darurat (Rp)
+            <input type="number" id="emergencyFundInput" min="0" step="25000" placeholder="Misal: 300000 (atau 10% gaji)" />
           </label>
         </div>
         <div id="autoLimitStatus" class="insight-box" style="margin-bottom: 12px;">
           <p class="insight-body" id="autoLimitBreakdownText">
-            Klik "Hitung Limit Otomatis" untuk menyusun batas limit pengeluaran (tabungan tidak dimasukkan ke perhitungan limit).
+            Klik "Hitung Limit Otomatis" untuk menyusun batas dana belanja periode ini.
           </p>
         </div>
 
@@ -489,7 +496,7 @@
       </section>
 
       <section class="card">
-        <h2 style="margin-bottom: 12px;">Distribusi Pengeluaran Bulan Ini</h2>
+        <h2 style="margin-bottom: 12px;">Distribusi Pengeluaran Periode Ini</h2>
         <div class="chart-wrapper">
           <canvas id="expenseChart"></canvas>
         </div>
@@ -609,7 +616,7 @@
       <div class="settings-section">
         <h3>1. Penyedia AI & API Key (Opsional)</h3>
         <p class="muted small-text">
-          <strong>Groq</strong> direkomendasikan karena gratis tanpa kartu kredit dengan limit <strong>30 permintaan/menit</strong> (lebih longgar dibanding Gemini Free 5 RPM). Jika limit tercapai, aplikasi otomatis beralih ke mode lokal.
+          <strong>Groq</strong> direkomendasikan karena gratis tanpa kartu kredit dengan limit <strong>30 permintaan/menit</strong>. Jika limit tercapai, aplikasi otomatis beralih ke mode lokal.
         </p>
         <div class="form-row">
           <label>
@@ -627,7 +634,16 @@
       </div>
 
       <div class="settings-section">
-        <h3>2. Tambah Nama Bank / E-Wallet</h3>
+        <h3>2. Kategori Pengeluaran (Bisa Diatur Sendiri)</h3>
+        <div class="quick-form">
+          <input type="text" id="newCategoryName" placeholder="Nama kategori baru, misal: Rokok / Skincare..." />
+          <button type="button" id="btnAddCategory" class="btn-chip accent">Tambah Kategori</button>
+        </div>
+        <div id="customCategoriesList" class="account-list-chips"></div>
+      </div>
+
+      <div class="settings-section">
+        <h3>3. Sumber Dana (Hanya Tambah/Hapus di Sini)</h3>
         <div class="quick-form">
           <select id="newAccountType" style="max-width: 130px;">
             <option value="Bank">Bank</option>
@@ -641,7 +657,7 @@
       </div>
 
       <div class="settings-section">
-        <h3>3. Batas Anggaran Bulanan per Kategori (Rp)</h3>
+        <h3>4. Batas Anggaran per Kategori (Rp)</h3>
         <div id="budgetSettingsContainer" class="budget-settings-grid"></div>
       </div>
 
